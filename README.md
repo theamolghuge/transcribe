@@ -1,36 +1,58 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Transcribe
 
-## Getting Started
+Speech-to-text app built on **Next.js 16** and the **Gemini API** (`gemini-2.5-flash`).
+Three ways to get audio in:
 
-First, run the development server:
+- **Upload** a file — WAV, MP3, M4A/AAC, OGG, FLAC or AIFF, up to 100 MB.
+- **Record your microphone** live in the browser.
+- **Capture system / tab audio** (or mic + system mixed) via screen sharing — useful for
+  meetings, calls and videos.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Setup
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+1. Get a key at <https://aistudio.google.com/apikey>.
+2. Put it in `.env.local`:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+   ```
+   GEMINI_API_KEY=your_key_here
+   ```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+3. Install and run:
 
-## Learn More
+   ```bash
+   npm install
+   npm run dev
+   ```
 
-To learn more about Next.js, take a look at the following resources:
+Open <http://localhost:3000>.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## How it works
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+| Piece | What it does |
+| --- | --- |
+| `public/pcm-worklet.js` | AudioWorklet that streams raw mono Float32 PCM off the audio thread. |
+| `src/lib/recorder.ts` | Opens mic (`getUserMedia`) and/or system audio (`getDisplayMedia`), mixes them into one graph. |
+| `src/lib/wav.ts` | Downsamples to 16 kHz mono and encodes 16-bit PCM WAV. |
+| `src/app/api/transcribe/route.ts` | Sends the audio to Gemini; inline below 15 MB, via the Files API above it. |
+| `src/app/page.tsx` | UI: source picker, level meter, upload dropzone, playback, transcript. |
 
-## Deploy on Vercel
+Recording deliberately encodes WAV rather than using `MediaRecorder`'s default WebM/Opus —
+the Gemini API does not accept `audio/webm`, and WAV works identically in every browser.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## System audio: what each browser can do
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+| Browser / OS | Support |
+| --- | --- |
+| Chrome / Edge, any OS | Share a **browser tab** and tick **“Share tab audio”**. |
+| Chrome / Edge on Windows & ChromeOS | Can also share **entire screen audio**. |
+| Chrome / Edge on macOS & Linux | Whole-screen audio is not offered by the OS — share a tab. |
+| Safari / Firefox | `getDisplayMedia` audio is unsupported; the system options are disabled automatically. |
+
+To capture a non-browser app (Zoom, Spotify) on macOS, route it through a virtual device such
+as BlackHole and pick it as the microphone.
+
+## Notes
+
+- The API route runs on Node.js with `maxDuration = 300`, so long files have room to finish.
+- Files sent through the Gemini Files API are deleted right after transcription.
+- `temperature: 0` and a zero thinking budget keep output verbatim and latency low.
